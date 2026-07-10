@@ -1,0 +1,500 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Auth (Auth.js / NextAuth schema)
+// ---------------------------------------------------------------------------
+
+enum RoleName {
+  STUDENT
+  PREMIUM
+  PARENT
+  TEACHER
+  ADMIN
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  passwordHash  String?
+  role          RoleName  @default(STUDENT)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+
+  profile   Profile?
+  settings  Settings?
+  subscription Subscription?
+
+  userSkills       UserSkill[]
+  challengeResults ChallengeResult[]
+  achievements     UserAchievement[]
+  habits           Habit[]
+  habitLogs        HabitLog[]
+  reflections      Reflection[]
+  moodEntries      MoodEntry[]
+  missions         Mission[]
+  decisions        Decision[]
+  npcRelationships NPCRelationship[]
+  conversations    Conversation[]
+  notifications    Notification[]
+  payments         Payment[]
+  leaderboardEntries LeaderboardEntry[]
+  auditLogs        AuditLog[] @relation("AuditActor")
+
+  parentLinks ParentChildLink[] @relation("ParentLinks")
+  childLinks  ParentChildLink[] @relation("ChildLinks")
+
+  taughtClasses    ClassMembership[] @relation("TeacherMemberships")
+  studentInClasses ClassMembership[] @relation("StudentMemberships")
+
+  @@index([role])
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ---------------------------------------------------------------------------
+// Profile & settings
+// ---------------------------------------------------------------------------
+
+model Profile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  displayName    String?
+  avatarUrl      String?
+  bio            String?
+  timezone       String   @default("UTC")
+  xpTotal        Int      @default(0)
+  coins          Int      @default(0)
+  level          Int      @default(1)
+  currentStreak  Int      @default(0)
+  longestStreak  Int      @default(0)
+  lastActiveAt   DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Settings {
+  id                  String  @id @default(cuid())
+  userId              String  @unique
+  theme               String  @default("dark")
+  notificationsEmail  Boolean @default(true)
+  notificationsPush   Boolean @default(false)
+  reducedMotion       Boolean @default(false)
+  locale              String  @default("en")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Skill tree
+// ---------------------------------------------------------------------------
+
+model Skill {
+  id          String  @id @default(cuid())
+  key         String  @unique
+  name        String
+  description String
+  category    String
+
+  userSkills UserSkill[]
+  challenges Challenge[]
+}
+
+model UserSkill {
+  id        String   @id @default(cuid())
+  userId    String
+  skillId   String
+  level     Int      @default(1)
+  xp        Int      @default(0)
+  xpToNext  Int      @default(300)
+  updatedAt DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillId])
+}
+
+// ---------------------------------------------------------------------------
+// Challenges (the 10 cognitive game modules)
+// ---------------------------------------------------------------------------
+
+enum ChallengeType {
+  IMPULSE_CONTROL
+  DELAYED_GRATIFICATION
+  CONSEQUENCE_SIMULATOR
+  EMOTIONAL_REGULATION
+  PLANNING_MISSION
+  MORAL_DILEMMA
+  BIAS_TRAINING
+  FOCUS_TRAINING
+  MEMORY_TRAINING
+  NEGOTIATION
+  SOCIAL_INTELLIGENCE
+  HABIT
+}
+
+model Challenge {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  title          String
+  type           ChallengeType
+  difficulty     Int           @default(1)
+  primarySkillId String
+  xpReward       Int           @default(30)
+  coinReward     Int           @default(10)
+  content        Json
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  primarySkill Skill             @relation(fields: [primarySkillId], references: [id])
+  results      ChallengeResult[]
+
+  @@index([type])
+}
+
+model ChallengeResult {
+  id              String    @id @default(cuid())
+  userId          String
+  challengeId     String
+  startedAt       DateTime  @default(now())
+  completedAt     DateTime?
+  score           Int?
+  accuracy        Float?
+  reactionTimeMs  Int?
+  chosenOption    String?
+  aiReflection    String?   @db.Text
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@index([userId, challengeId])
+}
+
+// ---------------------------------------------------------------------------
+// Achievements & gamification
+// ---------------------------------------------------------------------------
+
+model Achievement {
+  id          String @id @default(cuid())
+  key         String @unique
+  name        String
+  description String
+  icon        String
+  criteria    Json
+
+  unlockedBy UserAchievement[]
+}
+
+model UserAchievement {
+  id            String   @id @default(cuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+}
+
+model LeaderboardEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  period    String // "weekly" | "monthly" | "alltime"
+  xp        Int      @default(0)
+  rank      Int?
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, period])
+}
+
+// ---------------------------------------------------------------------------
+// Habits
+// ---------------------------------------------------------------------------
+
+enum HabitCadence {
+  DAILY
+  WEEKLY
+}
+
+model Habit {
+  id          String       @id @default(cuid())
+  userId      String
+  name        String
+  cadence     HabitCadence @default(DAILY)
+  targetCount Int          @default(1)
+  createdAt   DateTime     @default(now())
+  archivedAt  DateTime?
+
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  logs HabitLog[]
+}
+
+model HabitLog {
+  id          String   @id @default(cuid())
+  habitId     String
+  userId      String
+  completedAt DateTime @default(now())
+  note        String?
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Reflection, mood, missions, decisions, NPCs
+// ---------------------------------------------------------------------------
+
+model Reflection {
+  id                String   @id @default(cuid())
+  userId            String
+  challengeResultId String?
+  prompt            String
+  response          String   @db.Text
+  createdAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum Mood {
+  GREAT
+  GOOD
+  OKAY
+  LOW
+  STRUGGLING
+}
+
+model MoodEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  mood      Mood
+  note      String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum MissionStatus {
+  ACTIVE
+  COMPLETED
+  FAILED
+}
+
+model Mission {
+  id             String        @id @default(cuid())
+  userId         String
+  title          String
+  type           String
+  status         MissionStatus @default(ACTIVE)
+  resourceState  Json
+  evaluation     Json?
+  createdAt      DateTime      @default(now())
+  completedAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Decision {
+  id                  String   @id @default(cuid())
+  userId              String
+  scenario            String
+  choice              String
+  consequenceSummary  String?  @db.Text
+  trustScoreDelta     Int      @default(0)
+  reputationDelta     Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model NPCRelationship {
+  id              String   @id @default(cuid())
+  userId          String
+  npcKey          String
+  trustScore      Int      @default(50)
+  reputationScore Int      @default(50)
+  history         Json     @default("[]")
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, npcKey])
+}
+
+// ---------------------------------------------------------------------------
+// AI mentor conversations
+// ---------------------------------------------------------------------------
+
+model Conversation {
+  id               String   @id @default(cuid())
+  userId           String
+  messages         Json     @default("[]")
+  sharedWithParent Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+}
+
+// ---------------------------------------------------------------------------
+// Billing
+// ---------------------------------------------------------------------------
+
+enum PlanTier {
+  FREE
+  JOURNEYMAN
+  HOUSEHOLD
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  TRIALING
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  plan                 PlanTier           @default(FREE)
+  status               SubscriptionStatus @default(ACTIVE)
+  currentPeriodEnd     DateTime?
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments Payment[]
+}
+
+model Payment {
+  id             String   @id @default(cuid())
+  userId         String
+  subscriptionId String?
+  amountCents    Int
+  currency       String   @default("usd")
+  status         String
+  stripePaymentId String?
+  createdAt      DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+}
+
+// ---------------------------------------------------------------------------
+// Parent / teacher relationships
+// ---------------------------------------------------------------------------
+
+model ParentChildLink {
+  id         String    @id @default(cuid())
+  parentId   String
+  childId    String
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  parent User @relation("ParentLinks", fields: [parentId], references: [id], onDelete: Cascade)
+  child  User @relation("ChildLinks", fields: [childId], references: [id], onDelete: Cascade)
+
+  @@unique([parentId, childId])
+}
+
+model ClassMembership {
+  id        String   @id @default(cuid())
+  teacherId String
+  studentId String
+  className String
+  joinedAt  DateTime @default(now())
+
+  teacher User @relation("TeacherMemberships", fields: [teacherId], references: [id], onDelete: Cascade)
+  student User @relation("StudentMemberships", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, studentId, className])
+}
+
+// ---------------------------------------------------------------------------
+// Audit log
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+}
